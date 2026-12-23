@@ -1,0 +1,15 @@
+## This file must *NOT* be checked into Version Control Systems,
+# as it contains information specific to your local configuration.
+#
+# Location of the Android SDK. For example:
+# sdk.dir=/Users/username/Library/Android/sdk
+# OR
+# sdk.dir=C\:\\Users\\username\\AppData\\Local\\Android\\sdk
+
+sdk.dir=YOUR_ANDROID_SDK_PATH
+
+# Optional integrations (leave blank if unused)
+# LASTFM_API_KEY=your_lastfm_api_key
+# LASTFM_SECRET=your_lastfm_shared_secret
+# GH_CLIENT_ID=your_github_oauth_client_id
+# GH_CLIENT_SECRET=your_github_oauth_client_secret
