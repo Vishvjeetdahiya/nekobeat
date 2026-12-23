@@ -20,16 +20,48 @@
 
 ## Screenshots
 
+### Core Experience
 <p align="center">
-  <img src="assets/screenshots/home.png" width="30%" alt="Home screen" />
-  <img src="assets/screenshots/player.png" width="30%" alt="Full player screen" />
-  <img src="assets/screenshots/search.png" width="30%" alt="Search screen" />
+  <img src="assets/screenshots/home.png" width="23%" alt="Home screen" />
+  <img src="assets/screenshots/player.png" width="23%" alt="Full player" />
+  <img src="assets/screenshots/lyrics.png" width="23%" alt="Synchronized lyrics" />
+  <img src="assets/screenshots/queue.png" width="23%" alt="Queue" />
+</p>
+
+### Ambient Mode
+<p align="center">
+  <img src="assets/screenshots/ambient_mode.png" width="88%" alt="Landscape Ambient Mode" />
+</p>
+
+### Discovery & Library
+<p align="center">
+  <img src="assets/screenshots/search.png" width="23%" alt="Search" />
+  <img src="assets/screenshots/library.png" width="23%" alt="Library" />
+  <img src="assets/screenshots/downloaded.png" width="23%" alt="Downloaded songs" />
+  <img src="assets/screenshots/stats.png" width="23%" alt="Listening stats" />
+</p>
+
+### Customization & Audio
+<p align="center">
+  <img src="assets/screenshots/equalizer.png" width="23%" alt="Equalizer" />
+  <img src="assets/screenshots/app_icons.png" width="23%" alt="Custom app icons" />
+  <img src="assets/screenshots/home_branding.png" width="23%" alt="Home header branding" />
+  <img src="assets/screenshots/about.png" width="23%" alt="About screen" />
+</p>
+
+<details>
+<summary>More screenshots (More menu, Settings, Sleep timer, Extensions, History)</summary>
+<p align="center">
+  <img src="assets/screenshots/more_menu.png" width="18%" alt="More menu" />
+  <img src="assets/screenshots/settings.png" width="18%" alt="Settings top" />
+  <img src="assets/screenshots/settings_bottom.png" width="18%" alt="Settings bottom" />
+  <img src="assets/screenshots/sleep_timer.png" width="18%" alt="Sleep timer" />
+  <img src="assets/screenshots/extensions.png" width="18%" alt="Extensions" />
 </p>
 <p align="center">
-  <img src="assets/screenshots/library.png" width="30%" alt="Library screen" />
-  <img src="assets/screenshots/settings.png" width="30%" alt="Settings screen" />
-  <img src="assets/screenshots/about.png" width="30%" alt="About screen" />
+  <img src="assets/screenshots/history.png" width="20%" alt="Listening history" />
 </p>
+</details>
 
 ---
 

@@ -255,6 +255,18 @@ img {
   text-align: center;
 }
 
+.ambient-showcase {
+  margin-top: 1.5rem;
+}
+
+.shot-card-wide {
+  padding: 0.9rem;
+}
+
+.gallery-grid-spaced {
+  margin-top: 1.5rem;
+}
+
 /* Features */
 .feature-grid {
   display: grid;
