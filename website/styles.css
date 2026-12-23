@@ -176,6 +176,16 @@ img {
   color: var(--muted);
 }
 
+.inline-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inline-link:hover {
+  opacity: 0.85;
+}
+
 .hero-device {
   display: flex;
   justify-content: center;
@@ -241,6 +251,25 @@ img {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0.75rem;
+  transition: transform 0.22s ease, border-color 0.22s ease;
+}
+
+.shot-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(196, 181, 253, 0.28);
+}
+
+.icons-showcase-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 1.1rem;
+  overflow: hidden;
+}
+
+.icons-showcase-card img {
+  width: 100%;
+  border-radius: 16px;
 }
 
 .shot-card img {

@@ -1,18 +1,19 @@
 <div align="center">
 
-<img src="app/src/main/assets/app_icons/png/plum-lavender.png" width="112" height="112" alt="nekobeat logo" />
+<img src="assets/icon.svg" width="112" height="112" alt="nekobeat logo" />
 
 # nekobeat
 
 **An understated, customizable Android music player built with Kotlin and Jetpack Compose.**
 
+[![Download v1.0.0](https://img.shields.io/badge/download-v1.0.0%20APK-c4b5fd?style=flat-square&logo=android&logoColor=111111)](https://github.com/Vishvjeetdahiya/nekobeat/releases/download/v1.0.0/nekobeat-v1.0.0-universal-foss.apk)
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-111111?style=flat-square&logo=android&logoColor=white)](BUILDING.md)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x-111111?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-111111?style=flat-square)](https://developer.android.com/compose)
 [![License](https://img.shields.io/badge/license-GPL--3.0-111111?style=flat-square)](LICENSE)
 [![Website](https://img.shields.io/badge/website-GitHub%20Pages-111111?style=flat-square)](https://vishvjeetdahiya.github.io/nekobeat/)
 
-[Website](https://vishvjeetdahiya.github.io/nekobeat/) · [Features](FEATURES.md) · [Build from Source](BUILDING.md) · [Privacy](PRIVACY.md) · [Legal](LEGAL.md)
+[Download APK](https://github.com/Vishvjeetdahiya/nekobeat/releases/download/v1.0.0/nekobeat-v1.0.0-universal-foss.apk) · [Website](https://vishvjeetdahiya.github.io/nekobeat/) · [Features](FEATURES.md) · [Build from Source](BUILDING.md) · [Privacy](PRIVACY.md) · [Legal](LEGAL.md)
 
 </div>
 
@@ -47,6 +48,11 @@
   <img src="assets/screenshots/app_icons.png" width="23%" alt="Custom app icons" />
   <img src="assets/screenshots/home_branding.png" width="23%" alt="Home header branding" />
   <img src="assets/screenshots/about.png" width="23%" alt="About screen" />
+</p>
+
+### 12 Custom Launcher Icons
+<p align="center">
+  <img src="assets/icons_showcase.svg" width="94%" alt="All 12 custom nekobeat launcher icons" />
 </p>
 
 <details>
@@ -101,7 +107,9 @@ See [FEATURES.md](FEATURES.md) for the complete verified reference.
 
 ## Installation
 
-Download the latest **`v1.0.0`** APK from [GitHub Releases](https://github.com/Vishvjeetdahiya/nekobeat/releases/tag/v1.0.0), or build directly from source using the instructions below.
+- **[Direct download: nekobeat v1.0.0 APK (193 MB, universal FOSS)](https://github.com/Vishvjeetdahiya/nekobeat/releases/download/v1.0.0/nekobeat-v1.0.0-universal-foss.apk)**
+- Release notes & SHA-256 checksum: [GitHub Releases (`v1.0.0`)](https://github.com/Vishvjeetdahiya/nekobeat/releases/tag/v1.0.0)
+- Or build directly from source using the instructions below.
 
 ---
 

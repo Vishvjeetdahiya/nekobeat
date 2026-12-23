@@ -6,20 +6,20 @@
   <title>nekobeat — Android Music Player</title>
   <meta name="description" content="nekobeat is an understated, customizable open-source Android music player built with Kotlin and Jetpack Compose." />
   <meta name="theme-color" content="#050507" />
-  <link rel="icon" type="image/png" href="assets/icon.png" />
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="container nav-inner">
       <a href="#" class="brand">
-        <img src="assets/icon.png" alt="nekobeat icon" class="brand-icon" />
+        <img src="assets/icon.svg" alt="nekobeat icon" class="brand-icon" />
         <span>nekobeat</span>
       </a>
       <nav class="nav-links">
         <a href="#showcase">Showcase</a>
+        <a href="#icons">Icons</a>
         <a href="#features">Features</a>
-        <a href="#player">Player</a>
         <a href="#tech">Stack</a>
         <a href="https://github.com/Vishvjeetdahiya/nekobeat" class="nav-cta">GitHub</a>
       </nav>
@@ -37,10 +37,13 @@
             synchronized lyrics, and offline playback in a focused Kotlin and Jetpack Compose app.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="https://github.com/Vishvjeetdahiya/nekobeat/releases/tag/v1.0.0">Download v1.0.0 APK</a>
+            <a class="btn btn-primary" href="https://github.com/Vishvjeetdahiya/nekobeat/releases/download/v1.0.0/nekobeat-v1.0.0-universal-foss.apk" download>Download v1.0.0 APK</a>
             <a class="btn btn-ghost" href="https://github.com/Vishvjeetdahiya/nekobeat">View repository</a>
           </div>
-          <p class="hero-note">v1.0.0 · GPL-3.0 · Android 8.0+ · No ads or telemetry in the FOSS build</p>
+          <p class="hero-note">
+            v1.0.0 · 193 MB universal FOSS · GPL-3.0 · Android 8.0+ ·
+            <a class="inline-link" href="https://github.com/Vishvjeetdahiya/nekobeat/releases/tag/v1.0.0">Release notes &amp; SHA-256</a>
+          </p>
         </div>
         <div class="hero-device">
           <div class="phone-frame">
@@ -101,7 +104,19 @@
       </div>
     </section>
 
-    <section id="features" class="section section-alt">
+    <section id="icons" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>12 custom launcher icons</h2>
+          <p>Switch cleanly between vector spiral designs right from Settings &rarr; Appearance &rarr; App Icon—or pick any image from your gallery.</p>
+        </div>
+        <div class="icons-showcase-card">
+          <img src="assets/icons_showcase.svg" alt="All 12 custom nekobeat launcher icons" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
       <div class="container">
         <div class="section-head">
           <h2>Built around everyday listening</h2>
@@ -186,12 +201,13 @@
       <div class="container cta-box">
         <h2>Download nekobeat v1.0.0</h2>
         <p>
-          Get the universal FOSS APK directly from GitHub Releases, or build from source using
-          Android Studio or Gradle with JDK 21.
+          Direct download for the minified universal FOSS APK (193 MB, Android 8.0+), or build
+          from source using Android Studio or Gradle with JDK 21.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/Vishvjeetdahiya/nekobeat/releases/tag/v1.0.0">Download v1.0.0</a>
-          <a class="btn btn-ghost" href="https://github.com/Vishvjeetdahiya/nekobeat/blob/main/BUILDING.md">Build from source</a>
+          <a class="btn btn-primary" href="https://github.com/Vishvjeetdahiya/nekobeat/releases/download/v1.0.0/nekobeat-v1.0.0-universal-foss.apk" download>Download v1.0.0 APK</a>
+          <a class="btn btn-ghost" href="https://github.com/Vishvjeetdahiya/nekobeat/releases/tag/v1.0.0">Release notes</a>
+          <a class="btn btn-ghost" href="https://github.com/Vishvjeetdahiya/nekobeat/blob/main/BUILDING.md">Build guide</a>
         </div>
       </div>
     </section>
@@ -200,7 +216,7 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <img src="assets/icon.png" alt="nekobeat icon" class="brand-icon" />
+        <img src="assets/icon.svg" alt="nekobeat icon" class="brand-icon" />
         <span>nekobeat</span>
       </div>
       <div class="footer-links">
