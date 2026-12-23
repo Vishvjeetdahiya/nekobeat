@@ -69,7 +69,7 @@ See [FEATURES.md](FEATURES.md) for the complete verified reference.
 
 ## Installation
 
-Prebuilt signed release APKs are **not currently published** on GitHub Releases. To install nekobeat, build it directly from source using the instructions below.
+Download the latest **`v1.0.0`** APK from [GitHub Releases](https://github.com/Vishvjeetdahiya/nekobeat/releases/tag/v1.0.0), or build directly from source using the instructions below.
 
 ---
 

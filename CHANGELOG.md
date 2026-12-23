@@ -2,7 +2,7 @@
 
 Only verified **nekobeat** changes are listed below.
 
-## Unreleased (Current Public Release Preparation — v1.4.12 / build 173)
+## [v1.0.0] - 2026-12-23 (build 174)
 
 ### Added
 - **Settings → About** section and dedicated About screen displaying the app icon, `nekobeat` branding, dynamic version/build info, description, clickable GitHub repository link, developer name, and `made with 💗` footer.
