@@ -732,6 +732,8 @@ fun HomeScreen(
       selectedChip,
       showListenAgainFirst,
       songMixesSectionIndex,
+      isLoggedIn,
+      recentlyPlayedSongs,
     ) {
       val list = mutableListOf<HomeSection>()
 
@@ -758,14 +760,22 @@ fun HomeScreen(
           list.add(HomeSection.MoodAndGenres)
       }
 
-      homePage?.sections?.indices?.forEach { i ->
-        val section = homePage?.sections?.getOrNull(i)
-        if (
-          section != null &&
-            !section.isStationListenTogether &&
-            !(selectedChip == null && i == songMixesSectionIndex)
-        ) {
-          list.add(HomeSection.HomePageSection(i))
+      val hasPersonalContent =
+        dailyDiscover?.isNotEmpty() == true ||
+          similarRecommendations?.isNotEmpty() == true ||
+          forgottenFavorites?.isNotEmpty() == true ||
+          recentlyPlayedSongs.isNotEmpty()
+      val showGenericHomeShelves = isLoggedIn || selectedChip != null || !hasPersonalContent
+      if (showGenericHomeShelves) {
+        homePage?.sections?.indices?.forEach { i ->
+          val section = homePage?.sections?.getOrNull(i)
+          if (
+            section != null &&
+              !section.isStationListenTogether &&
+              !(selectedChip == null && i == songMixesSectionIndex)
+          ) {
+            list.add(HomeSection.HomePageSection(i))
+          }
         }
       }
 
@@ -790,21 +800,29 @@ fun HomeScreen(
           }
         }
 
-      // Adaptive Home ordering:
-      // - Initially (insufficient listening history): Song mixes is promoted to position 1.
-      // - Once sufficient history accumulates: Listen again takes position 1, and Song mixes
-      //   moves cleanly down below the leading sections without duplicating.
+      // Adaptive taste-first Home ordering:
+      // Personal history & recommendation sections always lead; generic YouTube.home() shelves
+      // only follow underneath so anonymous browsing doesn't fill the top with random playlists.
       list.sortedByDescending { section ->
         when (section) {
           HomeSection.HeroCarousel -> 20000
           HomeSection.Shortcuts -> 19000
           HomeSection.ListenAgain -> 15000
           HomeSection.SongMixesOrRecent -> if (showListenAgainFirst) 14000 else 15000
+          HomeSection.MadeForYou -> if (randomizeHomeOrder) 10000 + (middleOrder[section] ?: 0) else 12000
+          is HomeSection.SimilarRecommendation ->
+            if (randomizeHomeOrder) 10000 + (middleOrder[section] ?: 0) else 11500 - section.index
+          HomeSection.ForgottenFavorites ->
+            if (randomizeHomeOrder) 10000 + (middleOrder[section] ?: 0) else 10800
+          HomeSection.AccountPlaylists ->
+            if (randomizeHomeOrder) 10000 + (middleOrder[section] ?: 0) else 10500
+          HomeSection.FromTheCommunity ->
+            if (randomizeHomeOrder) 10000 + (middleOrder[section] ?: 0) else 10200
+          HomeSection.MoodAndGenres ->
+            if (randomizeHomeOrder) 10000 + (middleOrder[section] ?: 0) else 10100
           is HomeSection.HomePageSection -> {
-            when {
-              section.index < HomeLeadingYouTubeSections -> 10000 - section.index
-              else -> -section.index
-            }
+            if (isLoggedIn && section.index < HomeLeadingYouTubeSections) 9000 - section.index
+            else -section.index
           }
           else -> 1000 + (middleOrder[section] ?: 0)
         }

@@ -71,29 +71,35 @@ private fun isAllowedLoginHost(host: String): Boolean {
 fun LoginScreen(navController: NavController) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
-  var visitorData by rememberPreference(VisitorDataKey, "")
-  var dataSyncId by rememberPreference(DataSyncIdKey, "")
+  val capturedVisitorData = remember { java.util.concurrent.atomic.AtomicReference("") }
+  val capturedDataSyncId = remember { java.util.concurrent.atomic.AtomicReference("") }
   var innerTubeCookie by rememberPreference(InnerTubeCookieKey, "")
   var accountName by rememberPreference(AccountNameKey, "")
   var accountEmail by rememberPreference(AccountEmailKey, "")
   var accountChannelHandle by rememberPreference(AccountChannelHandleKey, "")
   var savedAccountsJson by rememberPreference(SavedAccountsKey, "[]")
-  var hasCompletedLogin by remember { mutableStateOf(false) }
+  val hasCompletedLogin = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
-  var webView: WebView? = null
+  var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
   fun processSuccessfulAuth(capturedCookie: String) {
-    if (hasCompletedLogin) return
-    hasCompletedLogin = true
+    if (!hasCompletedLogin.compareAndSet(false, true)) return
     val isOtherAccount = innerTubeCookie != capturedCookie
-    innerTubeCookie = capturedCookie
+    val vData = capturedVisitorData.get()
+    val dSyncId = capturedDataSyncId.get()
 
     coroutineScope.launch {
-      delay(500)
+      // Persist directly to DataStore before leaving LoginScreen so Home/Account see SAPISID immediately.
+      context.dataStore.edit { prefs ->
+        prefs[InnerTubeCookieKey] = capturedCookie
+        if (vData.isNotBlank()) prefs[VisitorDataKey] = vData
+        if (dSyncId.isNotBlank()) prefs[DataSyncIdKey] = dSyncId
+      }
+      delay(300)
 
-      YouTube.cookie = innerTubeCookie
-      YouTube.dataSyncId = dataSyncId
-      YouTube.visitorData = visitorData
+      YouTube.cookie = capturedCookie
+      YouTube.dataSyncId = dSyncId.takeIf { it.isNotBlank() }
+      YouTube.visitorData = vData.takeIf { it.isNotBlank() }
 
       Timber.d("Login: YouTube object initialized, validating...")
 
@@ -108,9 +114,9 @@ fun LoginScreen(navController: NavController) {
               name = it.name,
               email = it.email.orEmpty(),
               channelHandle = it.channelHandle.orEmpty(),
-              cookie = innerTubeCookie,
-              visitorData = visitorData,
-              dataSyncId = dataSyncId,
+              cookie = capturedCookie,
+              visitorData = vData,
+              dataSyncId = dSyncId,
               avatarUrl = it.thumbnailUrl.orEmpty(),
             )
           val accounts =
@@ -126,7 +132,7 @@ fun LoginScreen(navController: NavController) {
 
           Timber.d("Login: Successfully logged in as ${it.name}, navigating back...")
 
-          webView?.apply {
+          webViewRef?.apply {
             stopLoading()
             clearHistory()
             clearCache(true)
@@ -146,9 +152,6 @@ fun LoginScreen(navController: NavController) {
         }
         .onFailure { error ->
           Timber.e(error, "Login: Authentication validation failed, saving fallback and returning")
-          // The kept name and email belong to the account signed in before, not this cookie.
-          // Clear them with a direct write that finishes before this screen is left, and build
-          // the fallback from the cleared values rather than the not yet updated preferences.
           val fallbackName = if (isOtherAccount) "" else accountName
           val fallbackEmail = if (isOtherAccount) "" else accountEmail
           val fallbackHandle = if (isOtherAccount) "" else accountChannelHandle
@@ -164,9 +167,9 @@ fun LoginScreen(navController: NavController) {
               name = fallbackName.ifBlank { "YouTube Music" },
               email = fallbackEmail,
               channelHandle = fallbackHandle,
-              cookie = innerTubeCookie,
-              visitorData = visitorData,
-              dataSyncId = dataSyncId,
+              cookie = capturedCookie,
+              visitorData = vData,
+              dataSyncId = dSyncId,
               avatarUrl = "",
             )
           val accounts =
@@ -176,11 +179,11 @@ fun LoginScreen(navController: NavController) {
                 emptyList()
               }
               .toMutableList()
-          accounts.removeAll { acc -> acc.cookie == innerTubeCookie }
+          accounts.removeAll { acc -> acc.cookie == capturedCookie }
           accounts.add(newAccount)
           savedAccountsJson = Json.encodeToString(accounts)
 
-          webView?.apply {
+          webViewRef?.apply {
             stopLoading()
             clearHistory()
             clearCache(true)
@@ -232,45 +235,41 @@ fun LoginScreen(navController: NavController) {
             override fun onPageFinished(view: WebView, url: String?) {
               if (url?.contains("youtube.com") == true) {
                 evaluateJavascript(
-                  "(function() { return (window.yt && window.yt.config_) ? window.yt.config_.VISITOR_DATA : ''; })();",
+                  "(function() { return (window.yt && window.yt.config_) ? (window.yt.config_.VISITOR_DATA || '') : ''; })();",
                 ) { value ->
                   val unquoted = value?.removeSurrounding("\"")
                   if (!unquoted.isNullOrEmpty() && unquoted != "null") {
-                    visitorData = unquoted
+                    capturedVisitorData.set(unquoted)
                   }
                 }
                 evaluateJavascript(
-                  "(function() { return (window.yt && window.yt.config_) ? window.yt.config_.DATASYNC_ID : ''; })();",
+                  "(function() { return (window.yt && window.yt.config_) ? (window.yt.config_.DATASYNC_ID || '') : ''; })();",
                 ) { value ->
                   val unquoted = value?.removeSurrounding("\"")
                   if (!unquoted.isNullOrEmpty() && unquoted != "null") {
-                    dataSyncId = unquoted.substringBefore("||")
+                    capturedDataSyncId.set(unquoted.substringBefore("||"))
                   }
                 }
-                loadUrl(
-                  "javascript:Android.onRetrieveVisitorData(window.yt && window.yt.config_ ? window.yt.config_.VISITOR_DATA : '')",
-                )
-                loadUrl(
-                  "javascript:Android.onRetrieveDataSyncId(window.yt && window.yt.config_ ? window.yt.config_.DATASYNC_ID : '')",
-                )
               }
 
               val musicCookie = CookieManager.getInstance().getCookie("https://music.youtube.com")
+              val ytCookie = CookieManager.getInstance().getCookie("https://www.youtube.com")
               val currentCookie =
                 if (!url.isNullOrEmpty()) CookieManager.getInstance().getCookie(url) else null
-              val effectiveCookie = musicCookie ?: currentCookie
+              val effectiveCookie =
+                listOfNotNull(musicCookie, ytCookie, currentCookie)
+                  .firstOrNull { it.contains("SAPISID=") }
+                  ?: musicCookie
+                  ?: currentCookie
 
-              val isYouTubeMusic = url?.startsWith("https://music.youtube.com") == true
-              val hasAuthToken =
-                effectiveCookie?.contains("SAPISID") == true ||
-                  effectiveCookie?.contains("__Secure-3PSID") == true ||
-                  effectiveCookie?.contains("LOGIN_INFO") == true
+              val isYouTubeHost =
+                url?.startsWith("https://music.youtube.com") == true ||
+                  url?.contains("youtube.com") == true
+              val hasSapisid =
+                effectiveCookie != null &&
+                  "SAPISID" in com.music.innertube.utils.parseCookieString(effectiveCookie)
 
-              if (
-                (isYouTubeMusic || (url?.contains("youtube.com") == true && hasAuthToken)) &&
-                  !hasCompletedLogin &&
-                  effectiveCookie != null
-              ) {
+              if (isYouTubeHost && hasSapisid && !hasCompletedLogin.get()) {
                 processSuccessfulAuth(effectiveCookie)
               }
             }
@@ -278,18 +277,6 @@ fun LoginScreen(navController: NavController) {
 
         webChromeClient =
           object : WebChromeClient() {
-            override fun onCreateWindow(
-              view: WebView?,
-              isDialog: Boolean,
-              isUserGesture: Boolean,
-              resultMsg: Message?,
-            ): Boolean {
-              val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-              transport.webView = view
-              resultMsg.sendToTarget()
-              return true
-            }
-
             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
               Timber.d(
                 "Login WebView: ${consoleMessage?.message()} [${consoleMessage?.sourceId()}:${consoleMessage?.lineNumber()}]",
@@ -302,14 +289,14 @@ fun LoginScreen(navController: NavController) {
           javaScriptEnabled = true
           domStorageEnabled = true
           databaseEnabled = true
-          javaScriptCanOpenWindowsAutomatically = true
-          setSupportMultipleWindows(true)
+          javaScriptCanOpenWindowsAutomatically = false
+          setSupportMultipleWindows(false)
           allowFileAccess = false
           allowContentAccess = false
           setSupportZoom(true)
           builtInZoomControls = true
           displayZoomControls = false
-          mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+          mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
           // Mask embedded WebView signature so Google 2FA and modern auth flows execute without
           // rejection
@@ -318,33 +305,23 @@ fun LoginScreen(navController: NavController) {
             defaultUa.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
         }
 
-        addJavascriptInterface(
-          object {
-            @JavascriptInterface
-            fun onRetrieveVisitorData(newVisitorData: String?) {
-              if (newVisitorData != null) {
-                visitorData = newVisitorData
-              }
-            }
-
-            @JavascriptInterface
-            fun onRetrieveDataSyncId(newDataSyncId: String?) {
-              if (newDataSyncId != null) {
-                dataSyncId = newDataSyncId.substringBefore("||")
-              }
-            }
-          },
-          "Android",
-        )
-        webView = this
+        webViewRef = this
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(this, true)
-        cookieManager.removeAllCookies(null)
-        cookieManager.flush()
-        loadUrl("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com")
+        cookieManager.removeAllCookies {
+          cookieManager.flush()
+          post {
+            loadUrl("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com")
+          }
+        }
       }
+    },
+    onRelease = { view ->
+      view.stopLoading()
+      view.destroy()
+      webViewRef = null
     },
   )
 
@@ -357,5 +334,5 @@ fun LoginScreen(navController: NavController) {
     },
   )
 
-  BackHandler(enabled = webView?.canGoBack() == true) { webView?.goBack() }
+  BackHandler(enabled = webViewRef?.canGoBack() == true) { webViewRef?.goBack() }
 }

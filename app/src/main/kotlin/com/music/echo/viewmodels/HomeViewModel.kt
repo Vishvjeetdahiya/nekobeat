@@ -640,7 +640,7 @@ constructor(
   private suspend fun loadSimilarRecommendations() {
     val hideExplicit = context.dataStore.get(HideExplicitKey, false)
     val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-    val fromTimeStamp = System.currentTimeMillis() - 86400000L * 7 * 2
+    val recentWindowMs = System.currentTimeMillis() - 86400000L * 7 * 4
 
     val recommendationSource =
       context.dataStore.data.first()[RecommendationSourceKey].toEnum(RecommendationSource.YOUTUBE)
@@ -650,7 +650,7 @@ constructor(
         try {
           loadSpotifyRecommendationsUseCase(
             hideExplicit = hideExplicit,
-            fromTimeStamp = fromTimeStamp,
+            fromTimeStamp = recentWindowMs,
           )
         } catch (e: Exception) {
           null
@@ -658,103 +658,112 @@ constructor(
 
       if (!spotifyRecs.isNullOrEmpty()) {
         similarRecommendations.value = spotifyRecs.shuffled()
-        // updateAllYtItems()
         return
       }
     }
 
     coroutineScope {
-      val artistDeferreds =
+      val artistSeeds =
         database
-          .mostPlayedArtists(fromTimeStamp, limit = 15)
+          .mostPlayedArtists(recentWindowMs, limit = 15)
           .first()
+          .ifEmpty { database.mostPlayedArtists(fromTimeStamp = 0L, limit = 15).first() }
           .filter { it.artist.isYouTubeArtist }
           .shuffled()
           .take(4)
-          .map { artist ->
-            async(Dispatchers.IO) {
-              val items = mutableListOf<YTItem>()
-              YouTube.artist(artist.id).onSuccess { page ->
-                page.sections.takeLast(3).forEach { section -> items += section.items }
-              }
-              SimilarRecommendation(
-                title = artist,
-                items =
-                  items
-                    .distinctBy { item -> item.id }
-                    .filterExplicit(hideExplicit)
-                    .filterVideoSongs(hideVideoSongs)
-                    .shuffled()
-                    .take(12)
-                    .ifEmpty {
-                      return@async null
-                    },
-              )
+
+      val artistDeferreds =
+        artistSeeds.map { artist ->
+          async(Dispatchers.IO) {
+            val items = mutableListOf<YTItem>()
+            YouTube.artist(artist.id).onSuccess { page ->
+              page.sections.takeLast(3).forEach { section -> items += section.items }
             }
+            SimilarRecommendation(
+              title = artist,
+              items =
+                items
+                  .distinctBy { item -> item.id }
+                  .filterExplicit(hideExplicit)
+                  .filterVideoSongs(hideVideoSongs)
+                  .shuffled()
+                  .take(12)
+                  .ifEmpty {
+                    return@async null
+                  },
+            )
           }
+        }
+
+      val songSeeds =
+        database
+          .mostPlayedSongs(recentWindowMs, limit = 15)
+          .first()
+          .ifEmpty { database.mostPlayedSongs(fromTimeStamp = 0L, limit = 15).first() }
+          .ifEmpty { database.recentlyPlayedSongs(limit = 15).first() }
+          .distinctBy { it.id }
+          .shuffled()
+          .take(4)
 
       val songDeferreds =
-        database
-          .mostPlayedSongs(fromTimeStamp, limit = 15)
-          .first()
-          .filter { it.album != null }
-          .shuffled()
-          .take(3)
-          .map { song ->
-            async(Dispatchers.IO) {
-              val endpoint =
-                YouTube.next(WatchEndpoint(videoId = song.id)).getOrNull()?.relatedEndpoint
-                  ?: return@async null
-              val page = YouTube.related(endpoint).getOrNull() ?: return@async null
-              SimilarRecommendation(
-                title = song,
-                items =
-                  (page.songs.shuffled().take(10) +
-                      page.albums.shuffled().take(5) +
-                      page.artists.shuffled().take(3) +
-                      page.playlists.shuffled().take(3))
-                    .distinctBy { it.id }
-                    .filterExplicit(hideExplicit)
-                    .filterVideoSongs(hideVideoSongs)
-                    .shuffled()
-                    .ifEmpty {
-                      return@async null
-                    },
-              )
-            }
+        songSeeds.map { song ->
+          async(Dispatchers.IO) {
+            val endpoint =
+              YouTube.next(WatchEndpoint(videoId = song.id)).getOrNull()?.relatedEndpoint
+                ?: return@async null
+            val page = YouTube.related(endpoint).getOrNull() ?: return@async null
+            SimilarRecommendation(
+              title = song,
+              items =
+                (page.songs.shuffled().take(10) +
+                    page.albums.shuffled().take(5) +
+                    page.artists.shuffled().take(3) +
+                    page.playlists.shuffled().take(3))
+                  .distinctBy { it.id }
+                  .filterExplicit(hideExplicit)
+                  .filterVideoSongs(hideVideoSongs)
+                  .shuffled()
+                  .ifEmpty {
+                    return@async null
+                  },
+            )
           }
+        }
 
-      val albumDeferreds =
+      val albumSeeds =
         database
-          .mostPlayedAlbums(fromTimeStamp, limit = 10)
+          .mostPlayedAlbums(recentWindowMs, limit = 10)
           .first()
+          .ifEmpty { database.mostPlayedAlbums(fromTimeStamp = 0L, limit = 10).first() }
           .filter { it.album.thumbnailUrl != null }
           .shuffled()
           .take(2)
-          .map { album ->
-            async(Dispatchers.IO) {
-              val items = mutableListOf<YTItem>()
-              YouTube.album(album.id).onSuccess { page -> page.otherVersions.let { items += it } }
-              album.artists.firstOrNull()?.id?.let { artistId ->
-                YouTube.artist(artistId).onSuccess { page ->
-                  page.sections.lastOrNull()?.items?.let { items += it }
-                }
+
+      val albumDeferreds =
+        albumSeeds.map { album ->
+          async(Dispatchers.IO) {
+            val items = mutableListOf<YTItem>()
+            YouTube.album(album.id).onSuccess { page -> page.otherVersions.let { items += it } }
+            album.artists.firstOrNull()?.id?.let { artistId ->
+              YouTube.artist(artistId).onSuccess { page ->
+                page.sections.lastOrNull()?.items?.let { items += it }
               }
-              SimilarRecommendation(
-                title = album,
-                items =
-                  items
-                    .distinctBy { it.id }
-                    .filterExplicit(hideExplicit)
-                    .filterVideoSongs(hideVideoSongs)
-                    .shuffled()
-                    .take(10)
-                    .ifEmpty {
-                      return@async null
-                    },
-              )
             }
+            SimilarRecommendation(
+              title = album,
+              items =
+                items
+                  .distinctBy { it.id }
+                  .filterExplicit(hideExplicit)
+                  .filterVideoSongs(hideVideoSongs)
+                  .shuffled()
+                  .take(10)
+                  .ifEmpty {
+                    return@async null
+                  },
+            )
           }
+        }
 
       val results = (artistDeferreds + songDeferreds + albumDeferreds).awaitAll()
       similarRecommendations.value = results.filterNotNull().shuffled()
@@ -777,26 +786,53 @@ constructor(
       }
       launch(Dispatchers.IO) { loadSimilarRecommendations() }
       launch(Dispatchers.IO) {
-        YouTube.home()
-          .onSuccess { page ->
-            homePage.value =
-              page.copy(
-                sections =
-                  page.sections
-                    .filterNot { it.isStationListenTogether || isListenAgain(it) }
-                    .mapNotNull { section ->
-                      // Podcasts have their own chip; keep the music Home free of them.
-                      val filteredItems =
-                        section.items
-                          .filterPodcasts()
-                          .filterExplicit(hideExplicit)
-                          .filterVideoSongs(hideVideoSongs)
-                          .filterYoutubeShorts(hideYoutubeShorts)
-                      if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
-                    },
-              )
+        val hasLocalTaste =
+          database.recentlyPlayedSongs(limit = 4).first().isNotEmpty() ||
+            database.mostPlayedSongs(fromTimeStamp = 0L, limit = 4).first().isNotEmpty()
+        if (YouTube.cookie.isNullOrEmpty() && hasLocalTaste) {
+          // When anonymous with listening history, YouTube.home() only returns IP-location
+          // regional shelves. Clear generic shelves so Home is driven strictly by taste-based
+          // sections (Daily Discover, Similar to your artists/songs, Listen again, Song mixes).
+          val currentChips = homePage.value?.chips
+          homePage.value =
+            HomePage(
+              chips = currentChips,
+              sections = emptyList(),
+              continuation = null,
+            )
+          // Fetch only chips for mood filtering without replacing taste sections with regional shelves.
+          if (currentChips.isNullOrEmpty()) {
+            YouTube.home().onSuccess { page ->
+              homePage.value =
+                HomePage(
+                  chips = page.chips,
+                  sections = emptyList(),
+                  continuation = null,
+                )
+            }
           }
-          .onFailure { reportException(it) }
+        } else {
+          YouTube.home()
+            .onSuccess { page ->
+              homePage.value =
+                page.copy(
+                  sections =
+                    page.sections
+                      .filterNot { it.isStationListenTogether || isListenAgain(it) }
+                      .mapNotNull { section ->
+                        // Podcasts have their own chip; keep the music Home free of them.
+                        val filteredItems =
+                          section.items
+                            .filterPodcasts()
+                            .filterExplicit(hideExplicit)
+                            .filterVideoSongs(hideVideoSongs)
+                            .filterYoutubeShorts(hideYoutubeShorts)
+                        if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
+                      },
+                )
+            }
+            .onFailure { reportException(it) }
+        }
       }
       launch(Dispatchers.IO) {
         YouTube.explore()
@@ -817,6 +853,26 @@ constructor(
   }
 
   private fun updateCachedSongMixesFromFeed(page: HomePage?) {
+    // Prefer personalized recommendations based on actual listening history whenever available,
+    // especially when browsing anonymously where YouTube.home() returns generic regional shelves.
+    val personalSongs =
+      (dailyDiscover.value.orEmpty().map { it.recommendation } +
+          similarRecommendations.value.orEmpty().flatMap { it.items })
+        .filterIsInstance<SongItem>()
+        .distinctBy { it.id }
+        .take(20)
+    if (YouTube.cookie.isNullOrEmpty() && personalSongs.size >= 4) {
+      cachedSongMixesSection.value =
+        HomePage.Section(
+          title = "Song mixes",
+          label = null,
+          thumbnail = null,
+          endpoint = null,
+          items = personalSongs,
+        )
+      return
+    }
+
     val sections = page?.sections.orEmpty()
     val exact = sections.firstOrNull { it.title.equals("Song mixes", ignoreCase = true) }
     val byTitle =
@@ -1170,16 +1226,17 @@ constructor(
     }
 
     viewModelScope.launch(Dispatchers.IO) {
-      context.dataStore.data
-        .map {
-          (try {
-            it[InnerTubeCookieKey]
-          } catch (e: Exception) {
-            null
-          })
-        }
-        .distinctUntilChanged()
-        .first()
+      val initialCookie =
+        context.dataStore.data
+          .map {
+            (try {
+              it[InnerTubeCookieKey]
+            } catch (e: Exception) {
+              null
+            })
+          }
+          .first()
+      YouTube.cookie = initialCookie?.takeIf { it.isNotBlank() }
 
       load()
     }
@@ -1187,6 +1244,7 @@ constructor(
     viewModelScope.launch(Dispatchers.IO) { syncUtils.tryAutoSync() }
 
     viewModelScope.launch(Dispatchers.IO) {
+      var isFirstEmit = true
       context.dataStore.data
         .map {
           (try {
@@ -1197,6 +1255,8 @@ constructor(
         }
         .distinctUntilChanged()
         .collectLatest { cookie ->
+          val wasFirstEmit = isFirstEmit
+          isFirstEmit = false
           carouselAccountSongs.value = emptyList()
           accountPlaylists.value = null
           if (!cookie.isNullOrEmpty()) {
@@ -1208,10 +1268,16 @@ constructor(
               }
               .onFailure { reportException(it) }
             loadAccountPlaylists()
+            if (!wasFirstEmit) {
+              load()
+            }
           } else {
             YouTube.cookie = null
             accountName.value = "Guest"
             accountImageUrl.value = null
+            if (!wasFirstEmit) {
+              load()
+            }
           }
         }
     }

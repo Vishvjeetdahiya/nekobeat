@@ -2712,12 +2712,12 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         .setLoadControl(
           DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-              360_000, // min buffer: 6 minutes (will fetch heavily ahead)
-              360_000, // max buffer: 6 minutes
-              150, // bufferForPlaybackMs: 150ms for near-instant zero-latency startup
-              500, // bufferForPlaybackAfterRebufferMs: 500ms
+              50_000, // min buffer: 50s (keeps RAM lean in background)
+              120_000, // max buffer: 2 minutes
+              500, // bufferForPlaybackMs: fast startup without micro-stalls
+              1_500, // bufferForPlaybackAfterRebufferMs: stable resume
             )
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build(),
         )
         .setHandleAudioBecomingNoisy(true)
@@ -2864,18 +2864,23 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
    * becomes true.
    */
   private fun acquireWifiLock() {
-    if (wifiLock == null) {
-      val wifiManager =
-        applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
-      wifiLock =
-        wifiManager?.createWifiLock(
-          android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-          "echo_music:wifi_lock",
-        )
-    }
-    if (wifiLock?.isHeld == false) {
-      wifiLock?.acquire()
-      Timber.tag(TAG).d("Wi-Fi lock acquired")
+    runCatching {
+      if (wifiLock == null) {
+        val wifiManager =
+          applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+        val lockMode =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+          } else {
+            @Suppress("DEPRECATION")
+            android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF
+          }
+        wifiLock = wifiManager?.createWifiLock(lockMode, "nekobeat:wifi_lock")
+      }
+      if (wifiLock?.isHeld == false) {
+        wifiLock?.acquire()
+        Timber.tag(TAG).d("Wi-Fi lock acquired")
+      }
     }
   }
 
@@ -2886,9 +2891,11 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
    * preserving battery when music is not playing.
    */
   private fun releaseWifiLock() {
-    if (wifiLock?.isHeld == true) {
-      wifiLock?.release()
-      Timber.tag(TAG).d("Wi-Fi lock released")
+    runCatching {
+      if (wifiLock?.isHeld == true) {
+        wifiLock?.release()
+        Timber.tag(TAG).d("Wi-Fi lock released")
+      }
     }
   }
 
@@ -2941,9 +2948,16 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         .d("Waiting ${delayMs}ms before retry attempt ${retryCount + 1}/$MAX_RETRY_COUNT")
       delay(delayMs)
 
-      if (isNetworkConnected.value && waitingForNetworkConnection.value) {
+      if (!waitingForNetworkConnection.value) return@launch
+      if (isNetworkConnected.value) {
         retryCount++
         triggerRetry()
+      } else {
+        // Keep retrying smoothly instead of stalling permanently if connectivity flickered.
+        waitingForNetworkConnection.value = false
+        if (player.playWhenReady) {
+          waitOnNetworkError()
+        }
       }
     }
   }
@@ -4824,17 +4838,24 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       updateWidgetUI(player.isPlaying)
     }
 
-    if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED)) {
+    if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
       updateWidgetUI(player.isPlaying)
+      val keepAwake =
+        player.playWhenReady &&
+          (player.isPlaying || player.playbackState == Player.STATE_BUFFERING)
       if (player.isPlaying) {
         startWidgetUpdates()
-        acquireWifiLock()
       } else {
         stopWidgetUpdates()
+      }
+      if (keepAwake) {
+        acquireWifiLock()
+      } else {
         releaseWifiLock()
       }
       if (
         !player.isPlaying &&
+          events.contains(Player.EVENT_IS_PLAYING_CHANGED) &&
           !events.containsAny(
             Player.EVENT_POSITION_DISCONTINUITY,
             Player.EVENT_MEDIA_ITEM_TRANSITION,
