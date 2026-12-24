@@ -72,6 +72,8 @@ fun AccountSettingsScreen(
   val (listenBrainzEnabled, onListenBrainzEnabledChange) =
     rememberPreference(ListenBrainzEnabledKey, false)
   val (listenBrainzToken, onListenBrainzTokenChange) = rememberPreference(ListenBrainzTokenKey, "")
+  val (listenBrainzUsername) =
+    rememberPreference(echo.music.iad1tya.constants.ListenBrainzUsernameKey, "")
 
   val isLoggedIn = remember(innerTubeCookie) { "SAPISID" in parseCookieString(innerTubeCookie) }
   val (useLoginForBrowse, onUseLoginForBrowseChange) = rememberPreference(UseLoginForBrowse, true)
@@ -501,6 +503,34 @@ fun AccountSettingsScreen(
               title = { Text(stringResource(R.string.lastfm_integration)) },
               description = { Text(stringResource(R.string.lastfm_integration_desc)) },
               onClick = { navController.navigate("settings/lastfm") },
+            ),
+            Material3SettingsItem(
+              isHighlighted =
+                (highlightKey == stringResource(R.string.listenbrainz_scrobbling)),
+              icon = painterResource(R.drawable.history),
+              title = { Text("ListenBrainz") },
+              description = {
+                Text(
+                  if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) {
+                    if (listenBrainzUsername.isNotBlank()) "Connected as $listenBrainzUsername"
+                    else "Connected • Scrobbling active"
+                  } else {
+                    "Scrobble plays and now playing to ListenBrainz"
+                  },
+                )
+              },
+              trailingContent =
+                if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) {
+                  {
+                    Icon(
+                      painter = painterResource(R.drawable.check),
+                      contentDescription = "Connected",
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  }
+                } else null,
+              onClick = { navController.navigate("settings/listenbrainz") },
             ),
           ),
       )

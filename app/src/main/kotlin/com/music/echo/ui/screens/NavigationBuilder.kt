@@ -539,6 +539,10 @@ fun NavGraphBuilder.navigationBuilder(
     echo.music.iad1tya.ui.screens.settings.LastFMSettingsScreen(navController)
   }
 
+  composable("settings/listenbrainz") {
+    echo.music.iad1tya.ui.screens.settings.ListenBrainzSettingsScreen(navController, scrollBehavior)
+  }
+
   composable("settings/discord/experimental") {
     echo.music.iad1tya.ui.screens.settings.DiscordExperimental(navController)
   }

@@ -1162,8 +1162,19 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
 
   private var listenBrainzEnabled = false
   private var listenBrainzToken = ""
+  private var listenBrainzSendNowPlaying = true
+  private var listenBrainzApiUrl =
+    echo.music.iad1tya.ui.screens.settings.ListenBrainzManager.DEFAULT_API_URL
+  private var listenBrainzMinDurationSec =
+    echo.music.iad1tya.utils.lastfm.LastFM.DEFAULT_SCROBBLE_MIN_SONG_DURATION
+  private var listenBrainzDelayPercent =
+    echo.music.iad1tya.utils.lastfm.LastFM.DEFAULT_SCROBBLE_DELAY_PERCENT
+  private var listenBrainzDelaySeconds =
+    echo.music.iad1tya.utils.lastfm.LastFM.DEFAULT_SCROBBLE_DELAY_SECONDS
   private var listenBrainzCurrentStartTs: Long = 0L
   private var listenBrainzCurrentMediaId: String? = null
+  private var listenBrainzCurrentSubmitted: Boolean = false
+  private var listenBrainzScrobbleJob: Job? = null
 
   // Cached playback preferences kept in sync with DataStore.
   private var cachedRepeatMode: Int = REPEAT_MODE_OFF
@@ -1777,6 +1788,33 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         .map { it[echo.music.iad1tya.constants.ListenBrainzTokenKey] ?: "" }
         .distinctUntilChanged()
         .collect { listenBrainzToken = it }
+    }
+
+    scope.launch {
+      dataStore.data
+        .map {
+          Triple(
+            it[echo.music.iad1tya.constants.ListenBrainzSendNowPlayingKey] ?: true,
+            it[echo.music.iad1tya.constants.ListenBrainzApiUrlKey]
+              ?: echo.music.iad1tya.ui.screens.settings.ListenBrainzManager.DEFAULT_API_URL,
+            Triple(
+              it[echo.music.iad1tya.constants.ScrobbleMinSongDurationKey]
+                ?: echo.music.iad1tya.utils.lastfm.LastFM.DEFAULT_SCROBBLE_MIN_SONG_DURATION,
+              it[echo.music.iad1tya.constants.ScrobbleDelayPercentKey]
+                ?: echo.music.iad1tya.utils.lastfm.LastFM.DEFAULT_SCROBBLE_DELAY_PERCENT,
+              it[echo.music.iad1tya.constants.ScrobbleDelaySecondsKey]
+                ?: echo.music.iad1tya.utils.lastfm.LastFM.DEFAULT_SCROBBLE_DELAY_SECONDS,
+            ),
+          )
+        }
+        .distinctUntilChanged()
+        .collect { (sendNowPlaying, apiUrl, thresholds) ->
+          listenBrainzSendNowPlaying = sendNowPlaying
+          listenBrainzApiUrl = apiUrl
+          listenBrainzMinDurationSec = thresholds.first
+          listenBrainzDelayPercent = thresholds.second
+          listenBrainzDelaySeconds = thresholds.third
+        }
     }
 
     var isFirstPreferredAddonEmit = true
@@ -4380,10 +4418,13 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       scrobbleManager?.onSongStart(player.currentMetadata, duration = safeDur)
       player.currentMediaItem?.mediaId?.let { mediaId ->
         if (listenBrainzCurrentMediaId != mediaId) {
+          listenBrainzScrobbleJob?.cancel()
           listenBrainzCurrentMediaId = mediaId
           listenBrainzCurrentStartTs = System.currentTimeMillis()
+          listenBrainzCurrentSubmitted = false
         }
         checkAndSubmitListenBrainzPlayingNow(mediaId)
+        scheduleListenBrainzScrobbleTimer(mediaId)
       }
     }
 
@@ -4853,12 +4894,17 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         player.currentMediaItem?.mediaId?.let { mediaId ->
           if (listenBrainzCurrentMediaId != mediaId) {
             checkAndSubmitListenBrainzFinished()
+            listenBrainzScrobbleJob?.cancel()
             listenBrainzCurrentMediaId = mediaId
             listenBrainzCurrentStartTs = System.currentTimeMillis()
+            listenBrainzCurrentSubmitted = false
             scrobbleManager?.onSongStart(player.currentMetadata, duration = safeDur)
           }
           checkAndSubmitListenBrainzPlayingNow(mediaId)
+          scheduleListenBrainzScrobbleTimer(mediaId)
         }
+      } else {
+        listenBrainzScrobbleJob?.cancel()
       }
     }
   }
@@ -5630,8 +5676,9 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
           durationMs = durationMs,
           startMs = startMs,
           endMs = endMs,
+          apiUrl = listenBrainzApiUrl,
         )
-      } else {
+      } else if (listenBrainzSendNowPlaying) {
         echo.music.iad1tya.ui.screens.settings.ListenBrainzManager.submitPlayingNow(
           context = this@MusicService,
           token = cleanToken,
@@ -5640,6 +5687,7 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
           releaseName = releaseName,
           durationMs = durationMs,
           positionMs = positionMs,
+          apiUrl = listenBrainzApiUrl,
         )
       }
     }
@@ -9760,39 +9808,122 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       }
   }
 
+  private fun scheduleListenBrainzScrobbleTimer(mediaId: String) {
+    if (!listenBrainzEnabled || listenBrainzToken.isBlank()) return
+    if (listenBrainzCurrentSubmitted) return
+    listenBrainzScrobbleJob?.cancel()
+    listenBrainzScrobbleJob =
+      scope.launch {
+        val mediaMetadata = player.mediaItems.find { it.mediaId == mediaId }?.metadata
+        val dbSong = if (mediaMetadata == null) database.song(mediaId).firstOrNull() else null
+        val durationMs =
+          player.duration.takeIf { it > 0 && it != C.TIME_UNSET }
+            ?: mediaMetadata?.duration?.takeIf { it > 0 }?.times(1000L)
+            ?: dbSong?.song?.duration?.takeIf { it > 0 }?.times(1000L)
+            ?: 0L
+
+        val minDurationMs = listenBrainzMinDurationSec * 1000L
+        if (durationMs > 0L && durationMs < minDurationMs) return@launch
+
+        val targetPlayedMs =
+          if (durationMs > 0L) {
+            minOf(
+              (durationMs * listenBrainzDelayPercent).toLong(),
+              listenBrainzDelaySeconds * 1000L,
+            )
+          } else {
+            listenBrainzDelaySeconds * 1000L
+          }
+
+        val elapsedMs = (System.currentTimeMillis() - listenBrainzCurrentStartTs).coerceAtLeast(0L)
+        val remainingMs = (targetPlayedMs - elapsedMs).coerceAtLeast(0L)
+        if (remainingMs > 0L) delay(remainingMs)
+
+        if (
+          listenBrainzCurrentMediaId != mediaId ||
+            listenBrainzCurrentSubmitted ||
+            !player.isPlaying
+        ) {
+          return@launch
+        }
+
+        val title = mediaMetadata?.title ?: dbSong?.song?.title ?: return@launch
+        val artistNames =
+          mediaMetadata?.artists?.joinToString(" & ") { it.name }
+            ?: dbSong?.artists?.joinToString(" & ") { it.name }
+            ?: ""
+        val releaseName = mediaMetadata?.album?.title ?: dbSong?.album?.title ?: ""
+        val startTs = listenBrainzCurrentStartTs
+        listenBrainzCurrentSubmitted = true
+        updateListenBrainz(
+          title = title,
+          artistNames = artistNames,
+          releaseName = releaseName,
+          durationMs = durationMs,
+          isFinished = true,
+          startMs = startTs,
+          endMs = System.currentTimeMillis(),
+        )
+      }
+  }
+
   private fun checkAndSubmitListenBrainzFinished() {
-    listenBrainzCurrentMediaId?.let { mediaId ->
-      val startTs = listenBrainzCurrentStartTs
-      if (startTs > 0) {
-        scope.launch {
-          val mediaMetadata = player.mediaItems.find { it.mediaId == mediaId }?.metadata
-          val dbSong = if (mediaMetadata == null) database.song(mediaId).firstOrNull() else null
-
-          val title = mediaMetadata?.title ?: dbSong?.song?.title ?: return@launch
-          val artistNames =
-            mediaMetadata?.artists?.joinToString(" & ") { it.name }
-              ?: dbSong?.artists?.joinToString(" & ") { it.name }
-              ?: ""
-          val releaseName = mediaMetadata?.album?.title ?: dbSong?.album?.title ?: ""
-          val durationMs =
-            mediaMetadata?.duration?.takeIf { it != -1 }?.times(1000L)
-              ?: dbSong?.song?.duration?.takeIf { it != -1 }?.times(1000L)
+    listenBrainzScrobbleJob?.cancel()
+    listenBrainzScrobbleJob = null
+    if (!listenBrainzCurrentSubmitted) {
+      listenBrainzCurrentMediaId?.let { mediaId ->
+        val startTs = listenBrainzCurrentStartTs
+        val endTs = System.currentTimeMillis()
+        val playedMs = (endTs - startTs).coerceAtLeast(0L)
+        if (startTs > 0 && playedMs >= 1000L) {
+          val snapshotMeta = player.mediaItems.find { it.mediaId == mediaId }?.metadata
+          val snapshotDuration =
+            player.duration.takeIf { it > 0 && it != C.TIME_UNSET }
+              ?: snapshotMeta?.duration?.takeIf { it > 0 }?.times(1000L)
               ?: 0L
+          listenBrainzCurrentSubmitted = true
+          scope.launch {
+            val dbSong = if (snapshotMeta == null) database.song(mediaId).firstOrNull() else null
+            val title = snapshotMeta?.title ?: dbSong?.song?.title ?: return@launch
+            val artistNames =
+              snapshotMeta?.artists?.joinToString(" & ") { it.name }
+                ?: dbSong?.artists?.joinToString(" & ") { it.name }
+                ?: ""
+            val releaseName = snapshotMeta?.album?.title ?: dbSong?.album?.title ?: ""
+            val durationMs =
+              snapshotDuration.takeIf { it > 0L }
+                ?: dbSong?.song?.duration?.takeIf { it > 0 }?.times(1000L)
+                ?: 0L
 
-          updateListenBrainz(
-            title,
-            artistNames,
-            releaseName,
-            durationMs,
-            isFinished = true,
-            startMs = startTs,
-            endMs = System.currentTimeMillis(),
-          )
+            val minDurationMs = listenBrainzMinDurationSec * 1000L
+            if (durationMs > 0L && durationMs < minDurationMs) return@launch
+            val thresholdMs =
+              if (durationMs > 0L) {
+                minOf(
+                  (durationMs * listenBrainzDelayPercent).toLong(),
+                  listenBrainzDelaySeconds * 1000L,
+                )
+              } else {
+                listenBrainzDelaySeconds * 1000L
+              }
+            if (playedMs < thresholdMs) return@launch
+
+            updateListenBrainz(
+              title,
+              artistNames,
+              releaseName,
+              durationMs,
+              isFinished = true,
+              startMs = startTs,
+              endMs = endTs,
+            )
+          }
         }
       }
     }
     listenBrainzCurrentStartTs = 0L
     listenBrainzCurrentMediaId = null
+    listenBrainzCurrentSubmitted = false
   }
 
   private fun checkAndSubmitListenBrainzPlayingNow(mediaId: String) {
