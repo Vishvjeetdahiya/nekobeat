@@ -287,7 +287,10 @@ fun OnlineSearchResult(
   ) {
     OutlinedTextField(
       value = query,
-      onValueChange = { newQuery -> query = newQuery },
+      onValueChange = { newQuery ->
+        query = newQuery
+        if (!isSearchFocused) isSearchFocused = true
+      },
       textStyle =
         if (isNothing) NothingTextStyles.body.copy(color = nothingTokens.textPrimary)
         else androidx.compose.material3.LocalTextStyle.current,

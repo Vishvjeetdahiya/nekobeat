@@ -306,6 +306,7 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
   private var wasPlayingBeforeAudioFocusLoss = false
   private var hasAudioFocus = false
   private var reentrantFocusGain = false
+  private var focusGainJob: Job? = null
   private var wasPlayingBeforeVolumeMute = false
   private var isPausedByVolumeMute = false
   var preferredDeviceId: Int? = null
@@ -1953,7 +1954,7 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     currentSong.debounce(1000).collect(scope) { song ->
       updateNotification()
       if (::mediaSession.isInitialized && !isSessionReleased) {
-        onUpdateNotification(mediaSession, false)
+        onUpdateNotification(mediaSession, isPlaybackActiveForForeground())
       }
       updateWidgetUI(player.isPlaying)
     }
@@ -2779,51 +2780,70 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
   }
 
   private fun handleAudioFocusChange(focusChange: Int) {
-    diagLog("focus", "audio focus change $focusChange")
+    diagLog("focus", "audio focus change $focusChange (playWhenReady=${player.playWhenReady}, state=${player.playbackState})")
     when (focusChange) {
       AudioManager.AUDIOFOCUS_GAIN,
       AudioManager.AUDIOFOCUS_GAIN_TRANSIENT -> {
         hasAudioFocus = true
+        player.volume = if (isMuted.value) 0f else playerVolume.value
 
-        if (wasPlayingBeforeAudioFocusLoss && !player.isPlaying && !reentrantFocusGain) {
+        if (wasPlayingBeforeAudioFocusLoss && !player.playWhenReady && !reentrantFocusGain) {
           reentrantFocusGain = true
-          scope.launch {
-            delay(300)
-            if (hasAudioFocus && wasPlayingBeforeAudioFocusLoss && !player.isPlaying) {
-
-              if (castConnectionHandler?.isCasting?.value != true) {
-                player.play()
+          focusGainJob?.cancel()
+          focusGainJob =
+            scope.launch {
+              try {
+                delay(300)
+                if (hasAudioFocus && wasPlayingBeforeAudioFocusLoss && !player.playWhenReady) {
+                  if (castConnectionHandler?.isCasting?.value != true) {
+                    diagLog("focus", "resuming playback after transient audio focus gain")
+                    player.play()
+                  }
+                  wasPlayingBeforeAudioFocusLoss = false
+                }
+              } finally {
+                reentrantFocusGain = false
               }
-              wasPlayingBeforeAudioFocusLoss = false
             }
-            reentrantFocusGain = false
-          }
+        } else if (wasPlayingBeforeAudioFocusLoss && player.playWhenReady) {
+          // Already intending to play (e.g. came back from ducking or buffering).
+          wasPlayingBeforeAudioFocusLoss = false
         }
 
-        player.volume = if (isMuted.value) 0f else playerVolume.value
         lastAudioFocusState = focusChange
       }
       AudioManager.AUDIOFOCUS_LOSS -> {
+        focusGainJob?.cancel()
+        reentrantFocusGain = false
         hasAudioFocus = false
-        wasPlayingBeforeAudioFocusLoss = player.isPlaying
-        if (player.isPlaying) {
+        // Permanent loss: another app took focus intentionally, so do not auto-resume later.
+        wasPlayingBeforeAudioFocusLoss = false
+        if (player.playWhenReady) {
+          diagLog("focus", "pausing due to permanent AUDIOFOCUS_LOSS")
           player.pause()
         }
-        abandonAudioFocus()
         lastAudioFocusState = focusChange
       }
       AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+        focusGainJob?.cancel()
+        reentrantFocusGain = false
+        val wasActivelyIntended =
+          player.playWhenReady &&
+            player.playbackState != Player.STATE_ENDED &&
+            player.playbackState != Player.STATE_IDLE
         hasAudioFocus = false
-        wasPlayingBeforeAudioFocusLoss = player.isPlaying
-        if (player.isPlaying) {
+        // Preserve intent across buffering/transitions so playback resumes on focus gain.
+        wasPlayingBeforeAudioFocusLoss = wasActivelyIntended || wasPlayingBeforeAudioFocusLoss
+        if (player.playWhenReady) {
+          diagLog("focus", "pausing due to AUDIOFOCUS_LOSS_TRANSIENT (willResume=$wasPlayingBeforeAudioFocusLoss)")
           player.pause()
         }
         lastAudioFocusState = focusChange
       }
       AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-        hasAudioFocus = false
-        wasPlayingBeforeAudioFocusLoss = player.isPlaying
-        if (player.isPlaying) {
+        // Keep hasAudioFocus=true while ducking so onEvents does not re-request full focus.
+        // Do not overwrite wasPlayingBeforeAudioFocusLoss or pause playback.
+        if (player.playWhenReady) {
           player.volume = if (isMuted.value) 0f else (playerVolume.value * 0.2f)
         }
         lastAudioFocusState = focusChange
@@ -2842,12 +2862,20 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     audioFocusRequest?.let { request ->
       val result = audioManager.requestAudioFocus(request)
       hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+      if (result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
+        wasPlayingBeforeAudioFocusLoss = player.playWhenReady
+        diagLog("focus", "audio focus request delayed (willResume=$wasPlayingBeforeAudioFocusLoss)")
+      } else if (!hasAudioFocus) {
+        diagLog("focus", "audio focus request denied (result=$result)")
+      }
       return hasAudioFocus
     }
     return false
   }
 
   private fun abandonAudioFocus() {
+    focusGainJob?.cancel()
+    reentrantFocusGain = false
     if (hasAudioFocus) {
       audioFocusRequest?.let { request ->
         audioManager.abandonAudioFocusRequest(request)
@@ -4691,6 +4719,10 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
   override fun onPlaybackStateChanged(
     @Player.State playbackState: Int,
   ) {
+    diagLog(
+      "player",
+      "state=$playbackState playWhenReady=${player.playWhenReady} mediaId=${player.currentMediaItem?.mediaId ?: "none"}",
+    )
     noteAddonStall(playbackState)
 
     if (playbackState == Player.STATE_ENDED) {
@@ -4719,25 +4751,23 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
           .w(
             "Premature cutoff detected for ${currentItem?.mediaId}: pos=$currentPos ms, canonical=$canonicalDurationMs ms (retry #${decision.retryAttempt}). Recovering...",
           )
+        diagLog("recovery", "premature cutoff for ${currentItem?.mediaId} pos=$currentPos/${canonicalDurationMs} retry=${decision.retryAttempt}")
         val shouldPlay = player.playWhenReady
         player.seekTo(decision.resumePositionMs)
         player.prepare()
-        if (player.playWhenReady) {
-          player.play()
-        }
-        if (shouldPlay) {
+        if (shouldPlay && castConnectionHandler?.isCasting?.value != true) {
           player.play()
         }
         return
       }
 
       if (cachedRepeatMode == REPEAT_MODE_ALL && player.mediaItemCount > 0) {
+        val shouldPlay = player.playWhenReady
         player.seekTo(0, 0)
         player.prepare()
-        if (player.playWhenReady) {
+        if (shouldPlay && castConnectionHandler?.isCasting?.value != true) {
           player.play()
         }
-        player.play()
       }
     }
 
@@ -4781,6 +4811,11 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
       if (playWhenReady) {
         isPausedByVolumeMute = false
+      } else {
+        // Explicit user pause overrides any pending resume from a transient audio focus loss.
+        wasPlayingBeforeAudioFocusLoss = false
+        focusGainJob?.cancel()
+        reentrantFocusGain = false
       }
 
       if (!playWhenReady && !isPausedByVolumeMute) {
@@ -4816,11 +4851,13 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       val isBufferingOrReady =
         player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY
       if (isBufferingOrReady && player.playWhenReady) {
-        val focusGranted = requestAudioFocus()
+        val awaitingTransientFocus =
+          lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+        val focusGranted = if (awaitingTransientFocus) false else requestAudioFocus()
         if (focusGranted) {
           openAudioEffectSession()
         }
-      } else {
+      } else if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED || !player.playWhenReady) {
         closeAudioEffectSession()
       }
     }
@@ -5199,7 +5236,7 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       return
     }
 
-    if (mediaId != null) {
+    if (mediaId != null && !isNetworkRelatedError(error)) {
       performAggressiveCacheClear(mediaId)
     }
 
@@ -5383,18 +5420,30 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
 
     incrementRetryCount(mediaId)
 
+    val shouldResume = player.playWhenReady
     retryJob?.cancel()
     retryJob = scope.launch {
-      performAggressiveCacheClear(mediaId)
+      try {
+        performAggressiveCacheClear(mediaId)
+        if (!playerInitialized.value) return@launch
+        val currentIndex = player.currentMediaItemIndex
+        if (currentIndex == C.INDEX_UNSET) {
+          handleFinalFailure()
+          return@launch
+        }
+        player.seekTo(currentIndex, 0)
+        player.prepare()
+        if (shouldResume && castConnectionHandler?.isCasting?.value != true) {
+          player.play()
+        }
 
-      val currentIndex = player.currentMediaItemIndex
-      player.seekTo(currentIndex, 0)
-      player.prepare()
-      if (player.playWhenReady) {
-        player.play()
+        Timber.tag(TAG).d("Retrying playback for $mediaId after 416 error (from position 0)")
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Timber.tag(TAG).e(e, "Error during 416 recovery for $mediaId")
+        handleFinalFailure()
       }
-
-      Timber.tag(TAG).d("Retrying playback for $mediaId after 416 error (from position 0)")
     }
   }
 
@@ -5406,21 +5455,32 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
 
     incrementRetryCount(mediaId)
 
+    val shouldResume = player.playWhenReady
     retryJob?.cancel()
     retryJob = scope.launch {
-      Timber.tag(TAG).d("Handling page reload error for $mediaId")
+      try {
+        Timber.tag(TAG).d("Handling page reload error for $mediaId")
+        performAggressiveCacheClear(mediaId)
+        if (!playerInitialized.value) return@launch
+        val currentIndex = player.currentMediaItemIndex
+        if (currentIndex == C.INDEX_UNSET) {
+          handleFinalFailure()
+          return@launch
+        }
+        val currentPosition = player.currentPosition.coerceAtLeast(0L)
+        player.seekTo(currentIndex, currentPosition)
+        player.prepare()
+        if (shouldResume && castConnectionHandler?.isCasting?.value != true) {
+          player.play()
+        }
 
-      performAggressiveCacheClear(mediaId)
-
-      val currentPosition = player.currentPosition
-      val currentIndex = player.currentMediaItemIndex
-      player.seekTo(currentIndex, currentPosition)
-      player.prepare()
-      if (player.playWhenReady) {
-        player.play()
+        Timber.tag(TAG).d("Retrying playback for $mediaId after page reload error")
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Timber.tag(TAG).e(e, "Error during page reload recovery for $mediaId")
+        handleFinalFailure()
       }
-
-      Timber.tag(TAG).d("Retrying playback for $mediaId after page reload error")
     }
   }
 
@@ -5441,17 +5501,30 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       Timber.tag(TAG).e(e, "Failed to clear decryption caches")
     }
 
+    val shouldResume = player.playWhenReady
     retryJob?.cancel()
     retryJob = scope.launch {
-      val currentPosition = player.currentPosition
-      val currentIndex = player.currentMediaItemIndex
-      player.seekTo(currentIndex, currentPosition)
-      player.prepare()
-      if (player.playWhenReady) {
-        player.play()
-      }
+      try {
+        if (!playerInitialized.value) return@launch
+        val currentIndex = player.currentMediaItemIndex
+        if (currentIndex == C.INDEX_UNSET) {
+          handleFinalFailure()
+          return@launch
+        }
+        val currentPosition = player.currentPosition.coerceAtLeast(0L)
+        player.seekTo(currentIndex, currentPosition)
+        player.prepare()
+        if (shouldResume && castConnectionHandler?.isCasting?.value != true) {
+          player.play()
+        }
 
-      Timber.tag(TAG).d("Retrying playback for $mediaId after 403 error")
+        Timber.tag(TAG).d("Retrying playback for $mediaId after 403 error")
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Timber.tag(TAG).e(e, "Error during 403 recovery for $mediaId")
+        handleFinalFailure()
+      }
     }
   }
 
@@ -5508,20 +5581,40 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     }
 
     incrementRetryCount(mediaId)
+    val attempt = currentMediaIdRetryCount[mediaId] ?: 1
+    val delayMs = minOf(1_500L * (1 shl (attempt - 1).coerceAtMost(4)), 15_000L)
+    val shouldResume = player.playWhenReady
+    diagLog("recovery", "IO error for $mediaId attempt=$attempt/$MAX_RETRY_PER_SONG delay=${delayMs}ms resume=$shouldResume")
 
     retryJob?.cancel()
     retryJob = scope.launch {
-      performAggressiveCacheClear(mediaId)
+      try {
+        delay(delayMs)
+        if (!playerInitialized.value) return@launch
+        val currentIndex = player.currentMediaItemIndex
+        if (currentIndex == C.INDEX_UNSET) {
+          handleFinalFailure()
+          return@launch
+        }
+        // Only wipe cached data / force a fresh URL after the first quick transient retry fails.
+        if (attempt >= 2) {
+          performAggressiveCacheClear(mediaId)
+        }
+        val currentPosition = player.currentPosition.coerceAtLeast(0L)
+        player.seekTo(currentIndex, currentPosition)
+        player.prepare()
+        if (shouldResume && castConnectionHandler?.isCasting?.value != true) {
+          player.play()
+        }
 
-      val currentPosition = player.currentPosition
-      val currentIndex = player.currentMediaItemIndex
-      player.seekTo(currentIndex, currentPosition)
-      player.prepare()
-      if (player.playWhenReady) {
-        player.play()
+        Timber.tag(TAG).d("Retrying playback for $mediaId after generic IO error (attempt $attempt)")
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Timber.tag(TAG).e(e, "Error during generic IO recovery for $mediaId")
+        diagLog("recovery", "IO recovery threw for $mediaId: ${e.javaClass.simpleName}: ${e.message}")
+        handleFinalFailure()
       }
-
-      Timber.tag(TAG).d("Retrying playback for $mediaId after generic IO error")
     }
   }
 
@@ -6643,14 +6736,19 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     if (dataStore.get(PersistentQueueKey, true)) {
       saveQueueToDisk()
     }
-    if (
-      !shouldStopPlaybackOnTaskRemoval(
-        dataStore.get(echo.music.iad1tya.constants.StopMusicOnTaskClearKey, true),
+    val stopOnTaskClear =
+      dataStore.get(echo.music.iad1tya.constants.StopMusicOnTaskClearKey, false)
+    val shouldStop =
+      shouldStopPlaybackOnTaskRemoval(
+        stopOnTaskClear,
         player.playWhenReady,
         player.playbackState,
       )
+    diagLog(
+      "service",
+      "onTaskRemoved stopOnTaskClear=$stopOnTaskClear playWhenReady=${player.playWhenReady} state=${player.playbackState} shouldStop=$shouldStop",
     )
-      return
+    if (!shouldStop) return
 
     Timber.tag(TAG).d("App task removed while playback is inactive; stopping service")
 
@@ -6670,6 +6768,29 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
 
     releaseMediaSessionSafely()
     stopSelf()
+  }
+
+  @Volatile private var lastForegroundRequired: Boolean? = null
+
+  private fun isPlaybackActiveForForeground(): Boolean =
+    ::player.isInitialized &&
+      player.playWhenReady &&
+      player.playbackState != Player.STATE_IDLE &&
+      player.playbackState != Player.STATE_ENDED
+
+  override fun onUpdateNotification(
+    session: MediaSession,
+    startInForegroundRequired: Boolean,
+  ) {
+    val keepInForeground = startInForegroundRequired || isPlaybackActiveForForeground()
+    if (lastForegroundRequired != keepInForeground) {
+      lastForegroundRequired = keepInForeground
+      diagLog(
+        "fgs",
+        "onUpdateNotification req=$startInForegroundRequired keep=$keepInForeground playWhenReady=${if (::player.isInitialized) player.playWhenReady else null} state=${if (::player.isInitialized) player.playbackState else null}",
+      )
+    }
+    super.onUpdateNotification(session, keepInForeground)
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) =

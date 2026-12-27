@@ -15,16 +15,18 @@ import echo.music.iad1tya.db.entities.Song
 import echo.music.iad1tya.utils.dataStore
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
 class LocalSearchViewModel
 @Inject
@@ -37,7 +39,10 @@ constructor(
 
   val result =
     combine(
-        query,
+        query
+          .map { it.trim() }
+          .debounce { if (it.isEmpty()) 0L else 150L }
+          .distinctUntilChanged(),
         filter,
         context.dataStore.data
           .map {
@@ -52,7 +57,7 @@ constructor(
         Triple(query, filter, hideVideoSongs)
       }
       .flatMapLatest { (query, filter, hideVideoSongs) ->
-        if (query.isEmpty()) {
+        if (query.isBlank()) {
           flowOf(LocalSearchResult("", filter, emptyMap()))
         } else {
           when (filter) {

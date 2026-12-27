@@ -181,7 +181,6 @@ import echo.music.iad1tya.constants.PauseSearchHistoryKey
 import echo.music.iad1tya.constants.PureBlackKey
 import echo.music.iad1tya.constants.SYSTEM_DEFAULT
 import echo.music.iad1tya.constants.SelectedThemeColorKey
-import echo.music.iad1tya.constants.StopMusicOnTaskClearKey
 import echo.music.iad1tya.constants.UseFloatingNavBarKey
 import echo.music.iad1tya.constants.UseNewMiniPlayerDesignKey
 import echo.music.iad1tya.db.MusicDatabase
@@ -357,12 +356,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onDestroy() {
     super.onDestroy()
-    val wasPlaying = playerConnection?.isPlaying?.value == true
     playerConnection?.dispose()
-    if (dataStore.get(StopMusicOnTaskClearKey, false) && wasPlaying && isFinishing) {
-      stopService(Intent(this, MusicService::class.java))
-      playerConnection = null
-    }
+    playerConnection = null
   }
 
   override fun onNewIntent(intent: Intent) {

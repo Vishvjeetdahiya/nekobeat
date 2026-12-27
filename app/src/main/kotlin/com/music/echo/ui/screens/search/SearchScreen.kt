@@ -334,7 +334,10 @@ fun SearchScreen(
               }
               BasicTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = {
+                  query = it
+                  if (!searchActive) searchActive = true
+                },
                 modifier =
                   Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged {
                     if (it.isFocused) searchActive = true

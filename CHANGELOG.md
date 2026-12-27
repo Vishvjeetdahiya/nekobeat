@@ -2,6 +2,21 @@
 
 Only verified **nekobeat** changes are listed below.
 
+## [v1.1.0] - 2026-12-28 (build 175)
+
+### Added
+- **Live search while typing:** Real-time debounced search (`300ms` online, `150ms` local) with `distinctUntilChanged`, `flatMapLatest` request cancellation, monotonic request versioning to prevent stale responses overwriting newer results, cached query + item suggestions, and fallback to full YouTube summary results.
+- **Refined search shimmer skeletons:** Single synchronized diagonal shimmer wave matching the real result row layout with soft AMOLED gradient stops and a smooth GPU-alpha fade transition into live results.
+- **Playback diagnostics:** Added `[fgs]`, `[focus]`, `[player]`, and `[recovery]` entries to `MixDiagLog` for pinpointing background stops.
+
+### Fixed
+- **Background playback stopping unexpectedly:**
+  - Fixed `MusicService` calling `onUpdateNotification(mediaSession, false)` on song updates, which demoted the service out of `mediaPlayback` foreground mode and let Android mark the process `cached` and freeze it mid-playback.
+  - Overrode `onUpdateNotification()` to keep `MusicService` in foreground mode whenever `playWhenReady` is true and playback is buffering or ready.
+  - Fixed audio focus handling: preserve playback intent across buffering/transitions on transient loss, keep focus state during ducking, avoid auto-resuming after permanent focus loss or explicit user pause, and handle `AUDIOFOCUS_REQUEST_DELAYED`.
+  - Defaulted `StopMusicOnTaskClearKey` to `false` and removed premature `stopService()` from `MainActivity.onDestroy()`.
+  - Added bounded exponential backoff and cache-preserving first retry in `handleGenericIOError()`, and guarded `STATE_ENDED` / `REPEAT_MODE_ALL` and retry handlers against stale `playWhenReady` or invalid indices.
+
 ## [v1.0.0] - 2026-12-23 (build 174)
 
 ### Added

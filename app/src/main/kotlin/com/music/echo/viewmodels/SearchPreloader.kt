@@ -23,7 +23,7 @@ object SearchPreloader {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val pages = LinkedHashMap<Key, Page>()
-  private val suggestions = LinkedHashMap<Key, List<YTItem>>()
+  private val suggestions = LinkedHashMap<Key, com.music.innertube.models.SearchSuggestions>()
 
   /** An answer holds for the words and for what shaped it: language, country, hidden songs and artists. */
   private data class Key(
@@ -57,22 +57,36 @@ object SearchPreloader {
   private fun Page.failed(): Boolean =
     result.isCancelled || result.getCompletionExceptionOrNull() != null || result.getCompleted().isFailure
 
-  fun suggested(query: String): List<YTItem>? = synchronized(suggestions) { suggestions[key(query)] }
+  fun suggested(query: String): List<YTItem>? =
+    synchronized(suggestions) { suggestions[key(query)]?.recommendedItems }
+
+  /** The full suggestion response (query strings + recommended items) cached for [query]. */
+  fun cachedSearchSuggestions(query: String): com.music.innertube.models.SearchSuggestions? =
+    synchronized(suggestions) { suggestions[key(query)] }
 
   /** The suggestions for [query], kept under the settings they were asked with. */
-  suspend fun suggestions(query: String): List<YTItem>? {
-    val key = key(query)
+  suspend fun searchSuggestions(query: String): Result<com.music.innertube.models.SearchSuggestions> {
+    val trimmed = query.trim()
+    val key = key(trimmed)
     synchronized(suggestions) { suggestions[key] }?.let {
-      return it
+      return Result.success(it)
     }
-    val items =
-      YouTube.searchSuggestions(query).getOrNull()?.recommendedItems?.distinctBy { it.id }
-        ?: return null
-    synchronized(suggestions) {
-      suggestions.remove(key)
-      suggestions[key] = items
-      while (suggestions.size > KEPT * 4) suggestions.remove(suggestions.keys.first())
+    return YouTube.searchSuggestions(trimmed).map { response ->
+      val deduped =
+        com.music.innertube.models.SearchSuggestions(
+          queries = response.queries.distinct(),
+          recommendedItems = response.recommendedItems.distinctBy { it.id },
+        )
+      synchronized(suggestions) {
+        suggestions.remove(key)
+        suggestions[key] = deduped
+        while (suggestions.size > KEPT * 4) suggestions.remove(suggestions.keys.first())
+      }
+      deduped
     }
-    return items
   }
+
+  /** The suggestions for [query], kept under the settings they were asked with. */
+  suspend fun suggestions(query: String): List<YTItem>? =
+    searchSuggestions(query).getOrNull()?.recommendedItems
 }
