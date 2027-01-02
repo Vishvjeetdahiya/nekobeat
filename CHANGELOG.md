@@ -2,6 +2,16 @@
 
 Only verified **nekobeat** changes are listed below.
 
+## [v1.2.0] - 2027-01-02 (build 176)
+
+### Added
+- **Manual in-app updates:** Check for stable releases from **Settings → About → App Updates** powered by a Cloudflare Worker (`cloudflare-worker/`) and GitHub Releases API, with direct APK downloads from GitHub, SHA-256 checksum, package identity, version code, and signing-certificate verification before handing off to Android's native installer.
+- **Centralized & local rate limiting:** Enforces 4 checks per rolling hour and 20 checks per UTC calendar day per installation via Cloudflare Workers KV + local DataStore persistence, plus generous per-IP abuse protection.
+
+### Changed
+- Integrated **App Updates** cleanly into the existing **Settings → About** grouped list with minimal status messages (`App is up to date` or inline **Update** action when a newer release is available).
+- No automatic update checks run on startup, foreground resume, or background schedules.
+
 ## [v1.1.0] - 2026-12-28 (build 175)
 
 ### Added
