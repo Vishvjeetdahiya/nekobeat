@@ -78,6 +78,13 @@ android {
       project.findProperty("FLOW_NEURO_API_KEY")?.toString()?.let { "\"$it\"" } ?: "\"\"",
     )
 
+    val updateWorkerUrl =
+      localProperties.getProperty("UPDATE_WORKER_URL")
+        ?: project.findProperty("updateWorkerUrl")?.toString()
+        ?: System.getenv("UPDATE_WORKER_URL")
+        ?: ""
+    buildConfigField("String", "UPDATE_WORKER_URL", "\"$updateWorkerUrl\"")
+
     // add nightly build label support
     val isNightly = project.hasProperty("nightly") && project.property("nightly") == "true"
     buildConfigField("Boolean", "IS_NIGHTLY", isNightly.toString())
