@@ -26,6 +26,7 @@ import echo.music.iad1tya.constants.PureBlackKey
 import echo.music.iad1tya.echomusic.changelog.ChangelogScreen
 import echo.music.iad1tya.echomusic.commitscreen.CommitScreen
 import echo.music.iad1tya.ui.screens.ambient.AmbientModeScreen
+import echo.music.iad1tya.ui.screens.constellation.LyricConstellationScreen
 import echo.music.iad1tya.ui.screens.artist.ArtistAlbumsScreen
 import echo.music.iad1tya.ui.screens.artist.ArtistItemsScreen
 import echo.music.iad1tya.ui.screens.artist.ArtistScreen
@@ -99,6 +100,8 @@ fun NavGraphBuilder.navigationBuilder(
   composable("history") { HistoryScreen(navController) }
 
   composable("ambient_mode") { AmbientModeScreen(navController) }
+
+  composable("lyric_constellation") { LyricConstellationScreen(navController) }
 
   composable("music_flow") { MusicFlowScreen(navController) }
 

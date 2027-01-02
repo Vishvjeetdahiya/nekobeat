@@ -1526,6 +1526,7 @@ class MainActivity : ComponentActivity() {
                 !showRail &&
                   currentRoute != "update" &&
                   currentRoute != "ambient_mode" &&
+                  currentRoute != "lyric_constellation" &&
                   currentRoute != "music_flow" &&
                   currentRoute != "podcast_video" &&
                   currentRoute != "uptime" &&
@@ -1693,6 +1694,7 @@ class MainActivity : ComponentActivity() {
                 if (
                   currentRoute != "update" &&
                     currentRoute != "ambient_mode" &&
+                    currentRoute != "lyric_constellation" &&
                     currentRoute != "music_flow" &&
                     currentRoute != "podcast_video" &&
                     currentRoute != "uptime" &&

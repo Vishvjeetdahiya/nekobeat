@@ -621,6 +621,24 @@ fun Queue(
             )
           }
 
+          // 6b. Lyric Constellation
+          if (!isEpisode) {
+            IconButton(
+              onClick = {
+                navController.navigate("lyric_constellation")
+                state.collapseSoft()
+              },
+              modifier = Modifier.size(44.dp),
+            ) {
+              Icon(
+                painter = painterResource(id = R.drawable.ic_constellation),
+                contentDescription = "Lyric Constellation",
+                modifier = Modifier.size(22.dp),
+                tint = TextBackgroundColor,
+              )
+            }
+          }
+
           // 7. Lyrics
           if (!isEpisode) {
             IconButton(onClick = { onToggleLyrics() }, modifier = Modifier.size(44.dp)) {
